@@ -21,10 +21,21 @@ public class BlackStatic : ModuleRules
 			"Niagara",
 			"UMG",
 			"Slate",
-			"MetasoundEngine"
+			"MetasoundEngine",
+			"PhysicsCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
+
+		if (Target.Type == TargetType.Editor)
+		{
+			// One-off tooling (FootstepNotifySetupCommandlet) needs editor-only asset/animation editing APIs.
+			PrivateDependencyModuleNames.AddRange(new string[] {
+				"UnrealEd",
+				"AnimationBlueprintLibrary",
+				"EditorScriptingUtilities"
+			});
+		}
 
 		PublicIncludePaths.AddRange(new string[] {
 			"BlackStatic",
