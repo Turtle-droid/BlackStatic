@@ -11,6 +11,7 @@ class UAudioComponent;
 class USoundMix;
 class USoundClass;
 class UMetaSoundSource;
+class USkeletalMeshComponent;
 
 UCLASS(Blueprintable)
 class BLACKSTATIC_API UAudioManagerSubsystem : public UGameInstanceSubsystem
@@ -33,6 +34,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Audio Manager")
 	void SetTimeOfDay(ETimeOfDay NewTime);
+
+	// Line-traces down from the given socket and plays the footstep sound matching the hit physical surface.
+	UFUNCTION(BlueprintCallable, Category = "Audio Manager|Footsteps")
+	void PlayFootstepFromSocket(USkeletalMeshComponent* MeshComp, FName FootSocketName, float TraceDistance = 50.0f, float VolumeScale = 1.0f);
 
 protected:
 	// --- Blueprint Implementable Events (To be implemented in your BP child class) ---
@@ -84,6 +89,10 @@ protected:
 	FZoneMusicData DefaultMusicData;
 	UPROPERTY(EditDefaultsOnly, Category = "Audio Settings|Defaults")
 	FZoneAmbienceData DefaultAmbienceData;
+
+	// Assign per-surface footstep sounds in the Class Defaults of your BP_AudioManagerSubsystem
+	UPROPERTY(EditDefaultsOnly, Category = "Audio Settings|Footsteps")
+	FFootstepSurfaceData DefaultFootstepMatrix;
 
 private:
 	// --- STATE & DATA ---

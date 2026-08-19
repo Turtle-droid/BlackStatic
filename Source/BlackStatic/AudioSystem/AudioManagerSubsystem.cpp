@@ -8,6 +8,8 @@
 #include "Sound/ReverbEffect.h"
 #include "Sound/SoundAttenuation.h"
 #include "MetasoundSource.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 
 void UAudioManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -63,6 +65,43 @@ void UAudioManagerSubsystem::SetTimeOfDay(ETimeOfDay NewTime)
 		BP_OnTimeOfDayChanged(NewTime); // Call Blueprint event for timeline
 		UpdateAmbience();
 	}
+}
+
+void UAudioManagerSubsystem::PlayFootstepFromSocket(USkeletalMeshComponent* MeshComp, FName FootSocketName, float TraceDistance, float VolumeScale)
+{
+	if (!MeshComp || !MeshComp->DoesSocketExist(FootSocketName))
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const FVector TraceStart = MeshComp->GetSocketLocation(FootSocketName);
+	const FVector TraceEnd = TraceStart - FVector(0.0f, 0.0f, TraceDistance);
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(Footstep), false);
+	QueryParams.bReturnPhysicalMaterial = true;
+	QueryParams.AddIgnoredActor(MeshComp->GetOwner());
+
+	FHitResult HitResult;
+	if (!World->LineTraceSingleByChannel(HitResult, TraceStart, TraceEnd, ECC_Visibility, QueryParams))
+	{
+		return;
+	}
+
+	const TEnumAsByte<EPhysicalSurface> SurfaceType = HitResult.PhysMaterial.IsValid() ? HitResult.PhysMaterial->SurfaceType : TEnumAsByte<EPhysicalSurface>(SurfaceType_Default);
+	USoundBase* FootstepSound = DefaultFootstepMatrix.GetSoundForSurface(SurfaceType);
+	if (!FootstepSound)
+	{
+		return;
+	}
+
+	const float PitchMultiplier = FMath::FRandRange(0.95f, 1.05f);
+	UGameplayStatics::SpawnSoundAtLocation(World, FootstepSound, HitResult.ImpactPoint, FRotator::ZeroRotator, VolumeScale, PitchMultiplier);
 }
 
 void UAudioManagerSubsystem::OnPlayerEnterZone(AAudioZone* Zone)

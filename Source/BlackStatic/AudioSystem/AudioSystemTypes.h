@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "AudioSystemTypes.generated.h"
 
 // Enum to define the current gameplay state for music
@@ -76,4 +77,30 @@ struct FZoneAmbienceData
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ambience|Random Sounds")
 	TObjectPtr<USoundAttenuation> RandomSoundAttenuation;
+};
+
+// Maps physical surface types (Project Settings > Physics > Physical Surface) to footstep sounds.
+// Surface1-6 are expected to be configured as: Snow, Ice, Concrete, Metal, Wood, Obsidian Shards.
+USTRUCT(BlueprintType)
+struct FFootstepSurfaceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps")
+	TObjectPtr<USoundBase> DefaultFootstepSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps")
+	TMap<TEnumAsByte<EPhysicalSurface>, TObjectPtr<USoundBase>> SurfaceSounds;
+
+	USoundBase* GetSoundForSurface(TEnumAsByte<EPhysicalSurface> SurfaceType) const
+	{
+		if (const TObjectPtr<USoundBase>* Found = SurfaceSounds.Find(SurfaceType))
+		{
+			if (*Found)
+			{
+				return *Found;
+			}
+		}
+		return DefaultFootstepSound;
+	}
 };
