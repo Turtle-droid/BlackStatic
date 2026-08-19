@@ -2,7 +2,7 @@
 #include "FSmartBSTR.h"
 #include <Modules/ModuleManager.h>
 #include <Framework/MultiBox/MultiBoxBuilder.h>
-#include <BlueprintGraphClasses.h>
+#include <K2Node_CallFunction.h>
 #include <EditorSubsystem.h>
 #include <unknwn.h>
 #include <Windows/WindowsPlatformStackWalk.h>
@@ -123,7 +123,7 @@ bool UVisualStudioToolsBlueprintBreakpointExtension::GetRunningVisualStudioDTE(T
 	FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 	FPaths::NormalizeDirectoryName(ProjectDir);
 	FString SolutionPath = GetProjectPath(ProjectDir);
-	
+
 	if (SUCCEEDED(GetRunningObjectTable(0, &RunningObjectTable)) && RunningObjectTable)
 	{
 		IEnumMoniker* MonikersTable;
@@ -538,7 +538,7 @@ void UVisualStudioToolsBlueprintBreakpointExtension::AddVisualStudioBreakpoint(c
 	FString SymbolName;
 	uint32 SourceLineNumber;
 	bool bBreakpointAdded = false;
-	
+
 	if (GetFunctionDefinitionLocation(Node, SourceFilePath, SymbolName, SourceLineNumber))
 	{
 		UE_LOG(LogUVisualStudioToolsBlueprintBreakpointExtension, Log, TEXT("Method defined in %s at line %d"), *SourceFilePath, SourceLineNumber);

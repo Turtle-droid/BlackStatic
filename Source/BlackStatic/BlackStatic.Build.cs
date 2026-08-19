@@ -20,7 +20,8 @@ public class BlackStatic : ModuleRules
 			"GameplayStateTreeModule",
 			"Niagara",
 			"UMG",
-			"Slate"
+			"Slate",
+			"MetasoundEngine"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
