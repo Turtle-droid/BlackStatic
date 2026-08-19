@@ -10,6 +10,8 @@
 #include "MetasoundSource.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "AnomalyEmitterComponent.h"
+#include "GameFramework/Pawn.h"
 
 void UAudioManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -32,10 +34,22 @@ void UAudioManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	AmbienceComponentB = NewObject<UAudioComponent>(this, TEXT("AmbienceComponentB"));
 	if (AmbienceComponentB) AmbienceComponentB->RegisterComponent();
 
+	AnomalyAudioComponent = NewObject<UAudioComponent>(this, TEXT("AnomalyAudioComponent"));
+	if (AnomalyAudioComponent)
+	{
+		AnomalyAudioComponent->RegisterComponent();
+		if (KohinaAnomalyMetaSound)
+		{
+			AnomalyAudioComponent->SetSound(KohinaAnomalyMetaSound);
+			AnomalyAudioComponent->Play();
+		}
+	}
+
 	if (UWorld* World = GetWorld())
 	{
 		FTimerHandle InitialZoneCheckTimer;
 		World->GetTimerManager().SetTimer(InitialZoneCheckTimer, this, &UAudioManagerSubsystem::UpdateAudioZone, 0.2f, false);
+		World->GetTimerManager().SetTimer(AnomalyUpdateTimerHandle, this, &UAudioManagerSubsystem::UpdateAnomalyIntensity, AnomalyUpdateInterval, true);
 	}
 }
 
@@ -102,6 +116,88 @@ void UAudioManagerSubsystem::PlayFootstepFromSocket(USkeletalMeshComponent* Mesh
 
 	const float PitchMultiplier = FMath::FRandRange(0.95f, 1.05f);
 	UGameplayStatics::SpawnSoundAtLocation(World, FootstepSound, HitResult.ImpactPoint, FRotator::ZeroRotator, VolumeScale, PitchMultiplier);
+}
+
+void UAudioManagerSubsystem::RegisterAnomalyEmitter(UAnomalyEmitterComponent* Emitter)
+{
+	if (Emitter)
+	{
+		ActiveAnomalyEmitters.AddUnique(Emitter);
+	}
+}
+
+void UAudioManagerSubsystem::UnregisterAnomalyEmitter(UAnomalyEmitterComponent* Emitter)
+{
+	if (Emitter)
+	{
+		ActiveAnomalyEmitters.RemoveSingleSwap(Emitter);
+	}
+}
+
+void UAudioManagerSubsystem::UpdateAnomalyIntensity()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+
+	float TargetIntensity = 0.0f;
+	const UAnomalyEmitterComponent* ClosestEmitter = nullptr;
+	float ClosestDistance = 0.0f;
+
+	if (PlayerPawn)
+	{
+		const FVector PlayerLocation = PlayerPawn->GetActorLocation();
+		float ClosestDistanceSq = TNumericLimits<float>::Max();
+
+		for (int32 Index = ActiveAnomalyEmitters.Num() - 1; Index >= 0; --Index)
+		{
+			UAnomalyEmitterComponent* Emitter = ActiveAnomalyEmitters[Index].Get();
+			if (!IsValid(Emitter))
+			{
+				ActiveAnomalyEmitters.RemoveAtSwap(Index);
+				continue;
+			}
+
+			const AActor* EmitterOwner = Emitter->GetOwner();
+			if (!Emitter->bAnomalyActive || !EmitterOwner)
+			{
+				continue;
+			}
+
+			const float DistanceSq = FVector::DistSquared(PlayerLocation, EmitterOwner->GetActorLocation());
+			if (DistanceSq < ClosestDistanceSq)
+			{
+				ClosestDistanceSq = DistanceSq;
+				ClosestEmitter = Emitter;
+			}
+		}
+
+		if (ClosestEmitter)
+		{
+			ClosestDistance = FMath::Sqrt(ClosestDistanceSq);
+		}
+	}
+
+	if (ClosestEmitter)
+	{
+		const float MappedIntensity = FMath::GetMappedRangeValueClamped(
+			FVector2D(ClosestEmitter->CoreRadiationRadius, ClosestEmitter->MaxRadiationRadius),
+			FVector2D(1.0f, 0.0f),
+			ClosestDistance);
+		TargetIntensity = FMath::Clamp(MappedIntensity * ClosestEmitter->EmissionStrength, 0.0f, 1.0f);
+	}
+
+	CurrentAnomalyIntensity = FMath::FInterpTo(CurrentAnomalyIntensity, TargetIntensity, AnomalyUpdateInterval, AnomalyInterpSpeed);
+
+	if (AnomalyAudioComponent)
+	{
+		AnomalyAudioComponent->SetFloatParameter(FName("AnomalyIntensity"), CurrentAnomalyIntensity);
+		AnomalyAudioComponent->SetFloatParameter(FName("GeigerRate"), FMath::Pow(CurrentAnomalyIntensity, 2.0f));
+	}
 }
 
 void UAudioManagerSubsystem::OnPlayerEnterZone(AAudioZone* Zone)

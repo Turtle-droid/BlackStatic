@@ -12,6 +12,7 @@ class USoundMix;
 class USoundClass;
 class UMetaSoundSource;
 class USkeletalMeshComponent;
+class UAnomalyEmitterComponent;
 
 UCLASS(Blueprintable)
 class BLACKSTATIC_API UAudioManagerSubsystem : public UGameInstanceSubsystem
@@ -27,6 +28,10 @@ public:
 	void OnPlayerExitZone(AAudioZone* Zone);
 	void SetInteriorSoundscape(AInteriorAudioZone* InteriorZone);
 	void ClearInteriorSoundscape(AInteriorAudioZone* InteriorZone);
+
+	// --- C++ API for Anomaly Emitters ("Kohina") ---
+	void RegisterAnomalyEmitter(UAnomalyEmitterComponent* Emitter);
+	void UnregisterAnomalyEmitter(UAnomalyEmitterComponent* Emitter);
 
 	// --- C++ & Blueprint API for Gameplay Systems ---
 	UFUNCTION(BlueprintCallable, Category = "Audio Manager")
@@ -59,6 +64,7 @@ private:
 	void ScheduleNextRandomSound();
 	UFUNCTION()
 	void PlayRandomSound();
+	void UpdateAnomalyIntensity();
 
 public:
 	// --- COMPONENTS ---
@@ -71,6 +77,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Audio Manager|Components")
 	TObjectPtr<UAudioComponent> AmbienceComponentB;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Audio Manager|Components")
+	TObjectPtr<UAudioComponent> AnomalyAudioComponent;
 
 protected:
 	// --- CONFIGURABLE ASSETS ---
@@ -94,6 +103,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Audio Settings|Footsteps")
 	FFootstepSurfaceData DefaultFootstepMatrix;
 
+	// Persistent procedural MetaSound driven by the closest active anomaly emitter's distance.
+	UPROPERTY(EditDefaultsOnly, Category = "Audio Settings|Anomaly")
+	TObjectPtr<UMetaSoundSource> KohinaAnomalyMetaSound;
+
+	// Smoothing speed (see FMath::FInterpTo) applied to intensity changes to avoid audio jitter
+	// as the player moves in and out of radiation range.
+	UPROPERTY(EditDefaultsOnly, Category = "Audio Settings|Anomaly")
+	float AnomalyInterpSpeed = 5.0f;
+
 private:
 	// --- STATE & DATA ---
 	EGameplayState CurrentState = EGameplayState::EGS_Exploration;
@@ -104,4 +122,10 @@ private:
 	UPROPERTY() TObjectPtr<AInteriorAudioZone> CurrentInteriorZone = nullptr;
 
 	FTimerHandle RandomSoundTimerHandle;
+
+	// --- Anomaly ("Kohina") state ---
+	static constexpr float AnomalyUpdateInterval = 0.05f; // 20Hz
+	TArray<TWeakObjectPtr<UAnomalyEmitterComponent>> ActiveAnomalyEmitters;
+	float CurrentAnomalyIntensity = 0.0f;
+	FTimerHandle AnomalyUpdateTimerHandle;
 };
