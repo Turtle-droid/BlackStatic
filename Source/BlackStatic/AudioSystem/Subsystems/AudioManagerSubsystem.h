@@ -5,8 +5,8 @@
 #include "AudioSystemTypes.h"
 #include "AudioManagerSubsystem.generated.h"
 
-class AAudioZone;
-class AInteriorAudioZone;
+class UAudioZoneDataAsset;
+class UFootstepDataAsset;
 class UAudioComponent;
 class USoundMix;
 class USoundClass;
@@ -14,6 +14,10 @@ class UMetaSoundSource;
 class USkeletalMeshComponent;
 class UAnomalyEmitterComponent;
 
+// Central runtime audio director. Owns the priority stack of active UAudioZoneDataAsset instances
+// (pushed/popped by UAudioZoneComponent), crossfades ambience/music/reverb whenever the top of
+// that stack changes, and retains the footstep line-trace dispatcher and Kohina anomaly tracking
+// loop from the previous actor-based system.
 UCLASS(Blueprintable)
 class BLACKSTATIC_API UAudioManagerSubsystem : public UGameInstanceSubsystem
 {
@@ -23,11 +27,19 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	// --- C++ API for Zone Actors ---
-	void OnPlayerEnterZone(AAudioZone* Zone);
-	void OnPlayerExitZone(AAudioZone* Zone);
-	void SetInteriorSoundscape(AInteriorAudioZone* InteriorZone);
-	void ClearInteriorSoundscape(AInteriorAudioZone* InteriorZone);
+	// --- C++ API for UAudioZoneComponent ---
+
+	// Pushes NewZone onto the priority stack. If it becomes (or stays) the highest-priority entry,
+	// the manager crossfades to it. No-op if NewZone is null.
+	void PushAudioZone(const UAudioZoneDataAsset* NewZone);
+
+	// Removes OldZone from the priority stack. If it was the current zone, the manager crossfades
+	// to whatever is now highest priority (or DefaultZoneData if the stack is empty). No-op if
+	// OldZone is null or not currently on the stack.
+	void PopAudioZone(const UAudioZoneDataAsset* OldZone);
+
+	UFUNCTION(BlueprintPure, Category = "Audio Manager|Zones")
+	const UAudioZoneDataAsset* GetCurrentZoneData() const { return CurrentZoneData; }
 
 	// --- C++ API for Anomaly Emitters ("Kohina") ---
 	void RegisterAnomalyEmitter(UAnomalyEmitterComponent* Emitter);
@@ -40,7 +52,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio Manager")
 	void SetTimeOfDay(ETimeOfDay NewTime);
 
-	// Line-traces down from the given socket and plays the footstep sound matching the hit physical surface.
+	// Line-traces down from the given socket and plays the footstep sound matching the hit physical
+	// surface, resolved via DefaultFootstepData.
 	UFUNCTION(BlueprintCallable, Category = "Audio Manager|Footsteps")
 	void PlayFootstepFromSocket(USkeletalMeshComponent* MeshComp, FName FootSocketName, float TraceDistance = 50.0f, float VolumeScale = 1.0f);
 
@@ -49,18 +62,29 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Audio Manager|Implementation", meta = (DisplayName = "On Music State Changed"))
 	void BP_OnMusicStateChanged(const FMusicStateData& NewMusicStateData, EGameplayState NewState);
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Audio Manager|Implementation", meta = (DisplayName = "On Ambience State Changed"))
-	void BP_OnAmbienceStateChanged(USoundBase* NewAmbienceSound);
-
 	UFUNCTION(BlueprintImplementableEvent, Category = "Audio Manager|Implementation", meta = (DisplayName = "On Time Of Day Changed"))
 	void BP_OnTimeOfDayChanged(ETimeOfDay NewTime);
 
 private:
 	// --- Core C++ Logic (The "What") ---
-	void UpdateAudioZone();
+
+	// Re-sorts ActiveZoneStack by Priority (descending) and, if the top entry changed, crossfades
+	// music/ambience/reverb to it.
+	void RefreshActiveZone();
 	void UpdateMusic();
 	void UpdateAmbience();
-	void ApplyInteriorMix(bool bIsEntering, AInteriorAudioZone* InteriorZone);
+	void UpdateInteriorMix();
+
+	// Finds or creates the OutdoorAmbienceSoundClass entry in MasterSoundMix's SoundClassEffects and
+	// sets its LowPassFilterFrequency. UGameplayStatics has no Blueprint-exposed way to override a
+	// SoundMix class adjuster's low-pass frequency at runtime, only volume/pitch, so the interior
+	// low-pass dampening is applied by editing the mix's baked adjuster directly (idempotent: it
+	// updates the existing entry in place rather than appending duplicates).
+	void ApplyOutdoorLowPass(float TargetFrequency);
+
+	const FZoneMusicData& GetActiveMusicData() const;
+	float GetCurrentFadeTime() const;
+
 	void ScheduleNextRandomSound();
 	UFUNCTION()
 	void PlayRandomSound();
@@ -93,15 +117,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Audio Settings|Required")
 	TObjectPtr<USoundClass> OutdoorAmbienceSoundClass;
 
-	// --- Default sound data ---
+	// Fallback environment profile used whenever no UAudioZoneComponent is currently active.
 	UPROPERTY(EditDefaultsOnly, Category = "Audio Settings|Defaults")
-	FZoneMusicData DefaultMusicData;
-	UPROPERTY(EditDefaultsOnly, Category = "Audio Settings|Defaults")
-	FZoneAmbienceData DefaultAmbienceData;
+	TObjectPtr<UAudioZoneDataAsset> DefaultZoneData;
 
-	// Assign per-surface footstep sounds in the Class Defaults of your BP_AudioManagerSubsystem
+	// Assign in the Class Defaults of your BP_AudioManagerSubsystem.
 	UPROPERTY(EditDefaultsOnly, Category = "Audio Settings|Footsteps")
-	FFootstepSurfaceData DefaultFootstepMatrix;
+	TObjectPtr<UFootstepDataAsset> DefaultFootstepData;
 
 	// Persistent procedural MetaSound driven by the closest active anomaly emitter's distance.
 	UPROPERTY(EditDefaultsOnly, Category = "Audio Settings|Anomaly")
@@ -117,9 +139,16 @@ private:
 	EGameplayState CurrentState = EGameplayState::EGS_Exploration;
 	ETimeOfDay CurrentTimeOfDay = ETimeOfDay::ETOD_Day;
 
-	UPROPERTY() TArray<TObjectPtr<AAudioZone>> ActiveZones;
-	UPROPERTY() TObjectPtr<AAudioZone> CurrentZone = nullptr;
-	UPROPERTY() TObjectPtr<AInteriorAudioZone> CurrentInteriorZone = nullptr;
+	UPROPERTY() TArray<TObjectPtr<UAudioZoneDataAsset>> ActiveZoneStack;
+	UPROPERTY() TObjectPtr<UAudioZoneDataAsset> CurrentZoneData = nullptr;
+
+	// Which of the two ambience components currently holds the audible bed; the other is the
+	// crossfade target for the next UpdateAmbience() call.
+	bool bAmbienceAIsActive = true;
+
+	// Tag the currently active reverb effect was activated under, so it can be deactivated by name
+	// when the zone changes. NAME_None when no reverb is active.
+	FName ActiveReverbTag = NAME_None;
 
 	FTimerHandle RandomSoundTimerHandle;
 

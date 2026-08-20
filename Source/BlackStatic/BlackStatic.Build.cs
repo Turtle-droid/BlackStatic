@@ -44,7 +44,12 @@ public class BlackStatic : ModuleRules
 			"BlackStatic/Variant_TwinStick",
 			"BlackStatic/Variant_TwinStick/AI",
 			"BlackStatic/Variant_TwinStick/Gameplay",
-			"BlackStatic/Variant_TwinStick/UI"
+			"BlackStatic/Variant_TwinStick/UI",
+			"BlackStatic/AudioSystem/Data",
+			"BlackStatic/AudioSystem/Components",
+			"BlackStatic/AudioSystem/Subsystems",
+			"BlackStatic/AudioSystem/Notifies",
+			"BlackStatic/AudioSystem/Commandlets"
 		});
 
 		// Uncomment if you are using Slate UI
